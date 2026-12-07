@@ -48,6 +48,35 @@ static __declspec(naked) void PauseMenu_Command_Hook()
 	}
 }
 
+// Holding Escape alternately closed the pause menu and reopened it from the game: drop Escape's auto-repeat key downs in game.
+// Get_Message (fastcall, 0x53E730) is called by the message pump at 0x5D4DA6, before IsDialogMessage and DispatchMessage.
+static auto const Get_Message = reinterpret_cast<BOOL(__fastcall*)(MSG*, HWND, UINT, UINT)>(0x53E730);
+
+static BOOL __fastcall Get_Message_Hook(MSG* msg, HWND window, UINT filterMin, UINT filterMax)
+{
+	BOOL result = Get_Message(msg, window, filterMin, filterMax);
+	if (result && msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE && (msg->lParam & (1 << 30))  // key was already down
+		&& *reinterpret_cast<bool*>(0xA8ED5C))
+		msg->message = WM_NULL;
+	return result;
+}
+
+// Keyboard_Process falls back to hardcoded keys when there's no hotkey for the key, or when player control is disabled
+// (cutscenes). Its Escape check (0x55E079) ignores the release bit, so releasing Escape after closing the pause menu with it
+// opened the menu again. Replaces the call at 0x55E07E to 0x647040 (queues the OPTIONS event), ebp = key pointer.
+static __declspec(naked) void Keyboard_Escape_Hook()
+{
+	__asm
+	{
+		test byte ptr [ebp + 1], 0x08  // release bit 0x800
+		jnz release
+		push 0x647040  // original call, returns to 0x55E083
+		ret
+	release:
+		ret
+	}
+}
+
 // Testing cheats, for campaign and skirmish (Session game mode 0 / 5) only, as they'd desync multiplayer games.
 // Keyboard_Process (fastcall, key in ecx) is called from the main game loop at 0x55D8B4 with the pressed key: a VK_* code,
 // bits 0x100/0x200/0x400 = shift/ctrl/alt, 0x800 = release.
@@ -114,6 +143,8 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 		&& Patch(0x559431, "\xFF\xD3\x8B\xCF\xE8", "\x83\xC4\x08\xEB\x48", 5)  // add esp, 8; jmp 0x55947E
 		// Escape closes the pause menu
 		&& Patch(0x4F1350, 0x4F16F1 - 0x4F1354, reinterpret_cast<DWORD>(&PauseMenu_Command_Hook) - 0x4F1354)  // jne rel32
+		&& Patch(0x5D4DA7, DWORD(0x53E730 - 0x5D4DAB), reinterpret_cast<DWORD>(&Get_Message_Hook) - 0x5D4DAB)  // call rel32
+		&& Patch(0x55E07F, 0x647040 - 0x55E083, reinterpret_cast<DWORD>(&Keyboard_Escape_Hook) - 0x55E083)  // call rel32
 		// F11 = win the mission, F12 = reveal the map
 		&& Patch(0x55D8B5, 0x55DEE0 - 0x55D8B9, reinterpret_cast<DWORD>(&Keyboard_Process_Hook) - 0x55D8B9);  // call rel32
 

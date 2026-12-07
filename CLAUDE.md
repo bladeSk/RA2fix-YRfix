@@ -30,6 +30,8 @@ The game folder (parent of this folder) is also the Ghidra project folder; Ghidr
 | No "Mission Saved" | `0x559431`: `add esp, 8; jmp 0x55947E` (drops the pushed `ShowWindow` args, skips the message box) |
 | F11 wins / F12 reveals the map (campaign and skirmish only) | call at `0x55D8B4` in the main loop to `Keyboard_Process` `0x55DEE0` (ecx = key) -> hook: F11 = `HouseClass::Flag_To_Win(false)` `0x4FC9E0` on the player (as trigger action 1), F12 = trigger action 16's code (`0x6DE3A8`) |
 | Escape closes the pause menu | `jne` rel32 at `0x4F134E` in the pause menu dialog proc `0x4F11B0` -> naked stub: `IDCANCEL` (sent by `IsDialogMessage` for Escape) goes to the Resume (`0x686`) handler `0x4F151F`, other IDs to the original `0x4F16F1` |
+| Holding Escape doesn't flash the pause menu | call at `0x5D4DA6` in the message pump to `Get_Message` `0x53E730`: in game, Escape `WM_KEYDOWN` with the repeat bit (lParam bit 30) becomes `WM_NULL` |
+| Releasing Escape doesn't reopen the pause menu during cutscenes | `Keyboard_Process`'s hardcoded Escape (`0x55E079`, compares the key with the release bit cleared) is used when player control is disabled; its call at `0x55E07E` to `0x647040` (queues the OPTIONS event) goes to a naked stub that skips it for releases (`[ebp]` = key) |
 
 ## Useful reverse-engineering notes
 - Debug log strings (`Theme::PlaySong(%d)` etc.) and CSF labels (`TXT_*`, decode `ra2md.csf` in the game folder) are the fastest
@@ -41,7 +43,8 @@ The game folder (parent of this folder) is also the Ghidra project folder; Ghidr
   1/2 modem, 3 LAN, 4 internet, 5 skirmish (0 and 5 verified in game; 0 and 5 are treated as single player by the game).
 - Trigger actions: `TActionClass::Execute` `0x6DD8B0`, a switch on action type (`this + 0x2C`, jump table `0x6DFDEC`).
 - Keys passed to `Keyboard_Process`: VK code, bits 0x100/0x200/0x400 shift/ctrl/alt, 0x800 release; hotkeys from KeyboardMD.ini
-  are looked up first, then hardcoded keys (Esc, Tab, arrows).
+  are looked up first (with the release bit cleared; commands check press/release themselves), then hardcoded keys (Esc, Tab,
+  arrows). With player control disabled (`0xA8ED9C`, cutscenes) only hotkeys in the "Debug" category are used.
 - Dialogs: `Create_Dialog` `0x622650` (ecx = id, edx = proc), common dialog handling `0x622B50`, message pump with
   `IsDialogMessageA` `0x5D4D50`, message box `0x5D3490` (returns 0 for the first button), CSF string lookup `0x734E60`.
   `LoadOptionsClass::Process` `0x558DD0` runs the load/save/delete dialog.
