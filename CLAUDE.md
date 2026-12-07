@@ -1,19 +1,27 @@
 # YRFix
 
-Runtime fixes for Yuri's Revenge `gamemd.exe` (retail 1.001, MD5 `fe2301a1f48841aa084aade100b25335`), delivered as a small DLL.
-The game folder (parent of this folder) is also the Ghidra project folder; Ghidra has `gamemd.exe` analyzed and reachable via MCP.
+Runtime fixes for Yuri's Revenge `gamemd.exe` (retail 1.001, MD5 `fe2301a1f48841aa084aade100b25335`) and Red Alert 2 `game.exe`
+(MD5 `6a3902386b8696069f59cc86e177daea`), delivered as small DLLs: `YRFix.dll` and `RA2Fix.dll`, both built from `YRFix.cpp`.
+The game folder (parent of this folder) is also the Ghidra project folder; Ghidra has both exes analyzed, the one currently open
+is reachable via MCP (check with `get_program_info`).
 
 ## How it works
-- `patch_exe.py` (one-time, rerunnable): copies the original to `gamemd.orig.exe` and always patches from it. Adds a `.yrfix` section
-  (RVA `0x793000`, RW data) holding a copy of the import directory plus an entry for `YRFix.dll` importing the dummy export `Init`,
-  then repoints the import data directory there. No code bytes in the exe are touched. The exe has no relocations, so it always
-  loads at `0x400000` and hardcoded addresses are valid.
-- The Windows loader loads `YRFix.dll` before the game's entry point; `DllMain` applies all patches. A missing or failing DLL aborts
+- `patch_exe.py` (one-time, rerunnable): for each exe, copies the original to `*.orig.exe` and always patches from it. Adds a
+  `.yrfix` section (RW data; RVA `0x793000` in gamemd.exe, `0x743000` in game.exe) holding a copy of the import directory plus an
+  entry for the DLL importing the dummy export `Init`, then repoints the import data directory there. No code bytes in the exe
+  are touched. The exes have no relocations, so they always load at `0x400000` and hardcoded addresses are valid.
+- The Windows loader loads the DLL before the game's entry point; `DllMain` applies all patches. A missing or failing DLL aborts
   the game launch.
-- `Patch(address, expected, value[, size])` verifies the original bytes, then writes using `VirtualProtect`. If any check fails, a
-  message box warns that the exe version is unexpected (patches applied before the failing one stay applied).
-- `build.bat`: VS 2022 x86, `/O1 /GS- /arch:IA32`, no CRT (`/NODEFAULTLIB /ENTRY:DllMain`), `/OSVERSION:4.00`, then sets the
-  subsystem version to 4.00 (the linker refuses to) for Win9x. Copies the DLL to the game folder. Exe doesn't need re-patching.
+- `YRFix.cpp` is shared by both games: the addresses are in a global `enum` at the top, selected by `RA2` being defined (a global
+  enum, because MSVC inline asm can use its values but not namespaced ones). Comments in the code use YR addresses.
+- `Patch(address, expected, value[, size])` verifies the original bytes, then writes using `VirtualProtect`; `PatchRel32` retargets
+  a call/jmp/jcc rel32 operand. If any check fails, a message box warns that the exe version is unexpected (patches applied before
+  the failing one stay applied).
+- `build.bat` builds both DLLs: VS 2022 x86, `/O1 /GS- /arch:IA32`, no CRT (`/NODEFAULTLIB /ENTRY:DllMain`), `/OSVERSION:4.00`, then
+  sets the subsystem version to 4.00 (the linker refuses to) for Win9x. Copies the DLLs to the game folder. Exes don't need
+  re-patching after a rebuild.
+- RA2's code is nearly identical to YR's (same functions and instruction sequences); differences so far: addresses, the HouseClass
+  map revealed flag offset (`+0x188` vs `+0x240`) and register allocation in the pause menu proc (notification code in `ebp`).
 
 ## Conventions
 - Keep the DLL CRT-free and limited to Win95-era APIs (Win98 compatibility). Use `__movsb` instead of copy loops (they compile to `memcpy`).
@@ -23,6 +31,8 @@ The game folder (parent of this folder) is also the Ghidra project folder; Ghidr
 - Fixes must only change in-game behavior; menus, loading screens etc. stay as before.
 
 ## Fixes
+All fixes apply to both games (RA2: untested yet). YR addresses below, RA2 ones are in the enum.
+
 | Fix | Patches |
 |---|---|
 | Loading a save in game keeps the current music | vtable `0x7ED2E8` (`LoadOptionsClass::Load_File` `0x559D60`) records `0xA8ED5C` ("game in progress", cleared before loading) in `LoadingInGame`; call at `0x67F79A` to `ThemeClass::Load` `0x721040` is replaced by a version that only reads the 2 saved ints (current/queued song) when loading in game |
@@ -34,6 +44,10 @@ The game folder (parent of this folder) is also the Ghidra project folder; Ghidr
 | Releasing Escape doesn't reopen the pause menu during cutscenes | `Keyboard_Process`'s hardcoded Escape (`0x55E079`, compares the key with the release bit cleared) is used when player control is disabled; its call at `0x55E07E` to `0x647040` (queues the OPTIONS event) goes to a naked stub that skips it for releases (`[ebp]` = key) |
 
 ## Useful reverse-engineering notes
+YR addresses; for RA2, find the same code via the same strings (paths are `D:\Ra2\*.CPP` instead of `D:\ra2mdpost\*.CPP`) or by
+searching for the YR instruction bytes. RA2 globals: Theme `0xA35D78`, Session game mode `0xA3D298`, game in progress
+`0xA40D04` / `0xA40380`, player control disabled `0xA40D44`, `TActionClass::Execute` `0x6ADAE0` (jump table `0x6AF754`),
+`LoadOptionsClass::Process` `0x53B770`, pause menu proc `0x4DD8A0`, message pump `0x5B5EE0`.
 - Debug log strings (`Theme::PlaySong(%d)` etc.) and CSF labels (`TXT_*`, decode `ra2md.csf` in the game folder) are the fastest
   way to find routines via xrefs. The engine descends from the C&C/Red Alert source code that EA released.
 - Globals: Theme `0xA83D10` (+4 current song, +8 queued: -2 auto next, -1 none, -3 music off), Session game mode `0xA8B238`
@@ -49,4 +63,4 @@ The game folder (parent of this folder) is also the Ghidra project folder; Ghidr
   `IsDialogMessageA` `0x5D4D50`, message box `0x5D3490` (returns 0 for the first button), CSF string lookup `0x734E60`.
   `LoadOptionsClass::Process` `0x558DD0` runs the load/save/delete dialog.
 - Ghidra hasn't defined some functions (e.g. `0x4F11B0`, `0x559D60`); disassemble those with
-  `dumpbin /disasm /range:start,end gamemd.orig.exe` from a vcvars32 prompt.
+  `dumpbin /disasm /range:start,end gamemd.orig.exe` (or `game.orig.exe`) from a vcvars32 prompt.

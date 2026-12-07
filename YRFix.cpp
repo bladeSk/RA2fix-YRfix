@@ -1,32 +1,90 @@
-// YRFix: runtime fixes for Yuri's Revenge gamemd.exe (1.001).
-// gamemd.exe imports this DLL (see patch_exe.py), the hooks are installed from DllMain.
+// YRFix: runtime fixes for Red Alert 2 (game.exe, built with RA2 defined, as RA2Fix.dll) and
+// Yuri's Revenge 1.001 (gamemd.exe, as YRFix.dll). The exe imports the DLL (see patch_exe.py), the hooks are installed from DllMain.
+// Both games share the code, only addresses (and a few offsets) differ. Comments use the YR addresses.
 
 #include <windows.h>
 #include <objidl.h>
 #include <intrin.h>
 
+// Global enum, so the naked asm stubs can use the values too
+enum : DWORD
+{
+#ifdef RA2
+	GameInProgress = 0xA40D04,
+	GameMode = 0xA3D298,
+	CurrentPlayer = 0xA35DB4,
+	MapRevealedOffset = 0x188,
+	Map = 0x8324E0,
+	LoadOptions_LoadFile_VTable = 0x7A5820,
+	LoadOptions_LoadFile = 0x53C680,
+	Theme_Load_Call = 0x657A21,
+	Theme_Load = 0x6E8340,
+	SaveOverwrite_Jz = 0x53BCE7,
+	SaveDone_ShowWindow = 0x53BDC5,
+	PauseMenu_Unhandled_Jne = 0x4DDA4F,
+	PauseMenu_Unhandled = 0x4DDDC9,
+	PauseMenu_Resume = 0x4DDBFA,
+	Get_Message_Call = 0x5B5F36,
+	Get_Message = 0x522E90,
+	Keyboard_Escape_Call = 0x54087E,
+	Queue_Options_Event = 0x623550,
+	Keyboard_Process_Call = 0x54011A,
+	Keyboard_Process = 0x5406E0,
+	Flag_To_Win = 0x4E7EE0,
+	Map_Iterator_Reset = 0x55A550,
+	Map_Iterator_Next = 0x55A490,
+	Map_Reveal_Cell = 0x62FC80,
+	Map_Redraw = 0x4E09A0,
+#else
+	GameInProgress = 0xA8ED5C,  // bool, cleared while loading a save
+	GameMode = 0xA8B238,  // Session game mode: 0 campaign, 5 skirmish
+	CurrentPlayer = 0xA83D4C,  // HouseClass*
+	MapRevealedOffset = 0x240,  // bool in HouseClass
+	Map = 0x87F7E8,
+	LoadOptions_LoadFile_VTable = 0x7ED2E8,
+	LoadOptions_LoadFile = 0x559D60,
+	Theme_Load_Call = 0x67F79A,
+	Theme_Load = 0x721040,
+	SaveOverwrite_Jz = 0x559353,
+	SaveDone_ShowWindow = 0x559431,
+	PauseMenu_Unhandled_Jne = 0x4F134E,
+	PauseMenu_Unhandled = 0x4F16F1,
+	PauseMenu_Resume = 0x4F151F,
+	Get_Message_Call = 0x5D4DA6,
+	Get_Message = 0x53E730,
+	Keyboard_Escape_Call = 0x55E07E,
+	Queue_Options_Event = 0x647040,
+	Keyboard_Process_Call = 0x55D8B4,
+	Keyboard_Process = 0x55DEE0,
+	Flag_To_Win = 0x4FC9E0,
+	Map_Iterator_Reset = 0x578350,
+	Map_Iterator_Next = 0x578290,
+	Map_Reveal_Cell = 0x653810,
+	Map_Redraw = 0x4F42F0,
+#endif
+};
+
+template <typename T> T* Function(DWORD address) { return reinterpret_cast<T*>(address); }
+template <typename T> T& Variable(DWORD address) { return *reinterpret_cast<T*>(address); }
+
 static bool LoadingInGame;
 
-// LoadOptionsClass::Load_File (thiscall, vtable 0x7ED2E8). It clears the "game in progress" flag at 0xA8ED5C
+// LoadOptionsClass::Load_File (thiscall, vtable 0x7ED2E8). It clears the "game in progress" flag
 // before calling Load_Game, so whether the save is loaded from an in-game menu has to be captured here.
-static auto const LoadOptions_LoadFile = reinterpret_cast<char(__fastcall*)(void*, void*, const char*)>(0x559D60);
-
 static char __fastcall LoadOptions_LoadFile_Hook(void* self, void* edx, const char* file)
 {
-	LoadingInGame = *reinterpret_cast<bool*>(0xA8ED5C);
-	char result = LoadOptions_LoadFile(self, edx, file);
+	LoadingInGame = Variable<bool>(GameInProgress);
+	char result = Function<char __fastcall(void*, void*, const char*)>(LoadOptions_LoadFile)(self, edx, file);
 	LoadingInGame = false;
 	return result;
 }
 
 // ThemeClass::Load (thiscall, called from 0x67F79A) reads the saved current and queued song and starts playing them.
 // When loading from an in-game menu, only consume the data and keep the current music going.
-static auto const Theme_Load = reinterpret_cast<HRESULT(__fastcall*)(void*, void*, IStream*)>(0x721040);
-
 static HRESULT __fastcall Theme_Load_Hook(void* self, void* edx, IStream* stream)
 {
 	if (!LoadingInGame)
-		return Theme_Load(self, edx, stream);
+		return Function<HRESULT __fastcall(void*, void*, IStream*)>(Theme_Load)(self, edx, stream);
 	int song, queued;
 	HRESULT hr = stream->Read(&song, sizeof(song), nullptr);
 	return FAILED(hr) ? hr : stream->Read(&queued, sizeof(queued), nullptr);
@@ -38,25 +96,23 @@ static __declspec(naked) void PauseMenu_Command_Hook()
 {
 	__asm
 	{
-		cmp edi, IDCANCEL  // edi = control ID, ebx = notification code (0)
+		cmp edi, IDCANCEL  // edi = control ID (ebx in YR, ebp in RA2 = notification code, 0)
 		je resume
-		push 0x4F16F1  // original target: ignore the command
+		push PauseMenu_Unhandled  // original target: ignore the command
 		ret
 	resume:
-		push 0x4F151F  // Resume button (0x686) handler
+		push PauseMenu_Resume  // Resume button (0x686) handler
 		ret
 	}
 }
 
 // Holding Escape alternately closed the pause menu and reopened it from the game: drop Escape's auto-repeat key downs in game.
 // Get_Message (fastcall, 0x53E730) is called by the message pump at 0x5D4DA6, before IsDialogMessage and DispatchMessage.
-static auto const Get_Message = reinterpret_cast<BOOL(__fastcall*)(MSG*, HWND, UINT, UINT)>(0x53E730);
-
 static BOOL __fastcall Get_Message_Hook(MSG* msg, HWND window, UINT filterMin, UINT filterMax)
 {
-	BOOL result = Get_Message(msg, window, filterMin, filterMax);
+	BOOL result = Function<BOOL __fastcall(MSG*, HWND, UINT, UINT)>(Get_Message)(msg, window, filterMin, filterMax);
 	if (result && msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE && (msg->lParam & (1 << 30))  // key was already down
-		&& *reinterpret_cast<bool*>(0xA8ED5C))
+		&& Variable<bool>(GameInProgress))
 		msg->message = WM_NULL;
 	return result;
 }
@@ -70,7 +126,7 @@ static __declspec(naked) void Keyboard_Escape_Hook()
 	{
 		test byte ptr [ebp + 1], 0x08  // release bit 0x800
 		jnz release
-		push 0x647040  // original call, returns to 0x55E083
+		push Queue_Options_Event  // original call, returns to 0x55E083
 		ret
 	release:
 		ret
@@ -80,33 +136,32 @@ static __declspec(naked) void Keyboard_Escape_Hook()
 // Testing cheats, for campaign and skirmish (Session game mode 0 / 5) only, as they'd desync multiplayer games.
 // Keyboard_Process (fastcall, key in ecx) is called from the main game loop at 0x55D8B4 with the pressed key: a VK_* code,
 // bits 0x100/0x200/0x400 = shift/ctrl/alt, 0x800 = release.
-static auto const Keyboard_Process = reinterpret_cast<void(__fastcall*)(DWORD*)>(0x55DEE0);
-
 static void __fastcall Keyboard_Process_Hook(DWORD* key)
 {
-	int gameMode = *reinterpret_cast<int*>(0xA8B238);
+	auto keyboardProcess = Function<void __fastcall(DWORD*)>(Keyboard_Process);
+	int gameMode = Variable<int>(GameMode);
 	if (gameMode != 0 && gameMode != 5)
-		return Keyboard_Process(key);
+		return keyboardProcess(key);
 
-	auto player = *reinterpret_cast<BYTE**>(0xA83D4C);  // HouseClass::CurrentPlayer
-	void* map = reinterpret_cast<void*>(0x87F7E8);
+	auto player = Variable<BYTE*>(CurrentPlayer);
+	auto map = reinterpret_cast<void*>(Map);
 	DWORD pressed = *key & ~0x1000;  // the game ignores this bit too (WWKEY_VK_BIT in the C&C source)
 	if (pressed == VK_F11)
 	{
 		// What trigger action 1 "Winner is..." does for the player's house: HouseClass::Flag_To_Win(false)
-		reinterpret_cast<void(__fastcall*)(void*, void*, bool)>(0x4FC9E0)(player, nullptr, false);
+		Function<void __fastcall(void*, void*, bool)>(Flag_To_Win)(player, nullptr, false);
 	}
 	else if (pressed == VK_F12)
 	{
 		// What trigger action 16 "Reveal all map" does (0x6DE3A8), without skipping it if the map was revealed before
-		player[0x240] = true;  // map revealed flag
-		reinterpret_cast<void(__fastcall*)(void*)>(0x578350)(map);  // reset cell iterator
-		while (auto cell = reinterpret_cast<BYTE*>(reinterpret_cast<void*(__fastcall*)(void*)>(0x578290)(map)))  // next cell
-			reinterpret_cast<void(__fastcall*)(void*, void*, void*, void*)>(0x653810)(map, nullptr, cell + 0x24, player);  // reveal cell
-		reinterpret_cast<void(__fastcall*)(void*, void*, bool)>(0x4F42F0)(map, nullptr, true);  // redraw
+		player[MapRevealedOffset] = true;
+		Function<void __fastcall(void*)>(Map_Iterator_Reset)(map);
+		while (auto cell = Function<BYTE* __fastcall(void*)>(Map_Iterator_Next)(map))
+			Function<void __fastcall(void*, void*, void*, void*)>(Map_Reveal_Cell)(map, nullptr, cell + 0x24, player);  // cell coordinates
+		Function<void __fastcall(void*, void*, bool)>(Map_Redraw)(map, nullptr, true);
 	}
 	else
-		Keyboard_Process(key);
+		keyboardProcess(key);
 }
 
 static bool Patch(DWORD address, const void* expected, const void* value, SIZE_T size)
@@ -127,6 +182,12 @@ static bool Patch(DWORD address, DWORD expected, DWORD value)
 	return Patch(address, &expected, &value, sizeof(DWORD));
 }
 
+// Retargets the call/jmp/jcc whose rel32 operand is at `address` from `target` to `hook`
+static bool PatchRel32(DWORD address, DWORD target, const void* hook)
+{
+	return Patch(address, target - (address + 4), reinterpret_cast<DWORD>(hook) - (address + 4));
+}
+
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 {
 	if (reason != DLL_PROCESS_ATTACH)
@@ -134,24 +195,24 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 
 	bool ok =
 		// Loading a save from an in-game menu keeps the current music
-		Patch(0x7ED2E8, 0x559D60, reinterpret_cast<DWORD>(&LoadOptions_LoadFile_Hook))
-		&& Patch(0x67F79B, 0x721040 - 0x67F79F, reinterpret_cast<DWORD>(&Theme_Load_Hook) - 0x67F79F)  // call rel32
+		Patch(LoadOptions_LoadFile_VTable, LoadOptions_LoadFile, reinterpret_cast<DWORD>(&LoadOptions_LoadFile_Hook))
+		&& PatchRel32(Theme_Load_Call + 1, Theme_Load, &Theme_Load_Hook)
 		// Saving over an existing save doesn't ask for confirmation: jz -> jmp past the "Overwrite existing save game?" box
-		&& Patch(0x559353, "\x74\x6A", "\xEB\x6A", 2)
+		&& Patch(SaveOverwrite_Jz, "\x74\x6A", "\xEB\x6A", 2)
 		// No "Mission Saved" box after saving: replace ShowWindow(dialog, SW_SHOW) with dropping its 2 pushed arguments,
 		// then jump past the message box and the ShowWindow(dialog, SW_HIDE) after it (the dialog is already hidden)
-		&& Patch(0x559431, "\xFF\xD3\x8B\xCF\xE8", "\x83\xC4\x08\xEB\x48", 5)  // add esp, 8; jmp 0x55947E
+		&& Patch(SaveDone_ShowWindow, "\xFF\xD3\x8B\xCF\xE8", "\x83\xC4\x08\xEB\x48", 5)  // add esp, 8; jmp +0x48
 		// Escape closes the pause menu
-		&& Patch(0x4F1350, 0x4F16F1 - 0x4F1354, reinterpret_cast<DWORD>(&PauseMenu_Command_Hook) - 0x4F1354)  // jne rel32
-		&& Patch(0x5D4DA7, DWORD(0x53E730 - 0x5D4DAB), reinterpret_cast<DWORD>(&Get_Message_Hook) - 0x5D4DAB)  // call rel32
-		&& Patch(0x55E07F, 0x647040 - 0x55E083, reinterpret_cast<DWORD>(&Keyboard_Escape_Hook) - 0x55E083)  // call rel32
+		&& PatchRel32(PauseMenu_Unhandled_Jne + 2, PauseMenu_Unhandled, &PauseMenu_Command_Hook)
+		&& PatchRel32(Get_Message_Call + 1, Get_Message, &Get_Message_Hook)
+		&& PatchRel32(Keyboard_Escape_Call + 1, Queue_Options_Event, &Keyboard_Escape_Hook)
 		// F11 = win the mission, F12 = reveal the map
-		&& Patch(0x55D8B5, 0x55DEE0 - 0x55D8B9, reinterpret_cast<DWORD>(&Keyboard_Process_Hook) - 0x55D8B9);  // call rel32
+		&& PatchRel32(Keyboard_Process_Call + 1, Keyboard_Process, &Keyboard_Process_Hook);
 
 	if (!ok)
-		MessageBoxA(nullptr, "Unexpected gamemd.exe version, fixes were not applied.", "YRFix", MB_OK | MB_ICONWARNING);
+		MessageBoxA(nullptr, "Unexpected game executable version, fixes were not applied.", "YRFix", MB_OK | MB_ICONWARNING);
 	return TRUE;
 }
 
-// gamemd.exe needs something to import
+// The exe needs something to import
 extern "C" __declspec(dllexport) void Init() {}
