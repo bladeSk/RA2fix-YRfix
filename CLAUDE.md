@@ -1,0 +1,43 @@
+# YRFix
+
+Runtime fixes for Yuri's Revenge `gamemd.exe` (retail 1.001, MD5 `fe2301a1f48841aa084aade100b25335`), delivered as a small DLL.
+The game folder (parent of this folder) is also the Ghidra project folder; Ghidra has `gamemd.exe` analyzed and reachable via MCP.
+
+## How it works
+- `patch_exe.py` (one-time, rerunnable): copies the original to `gamemd.orig.exe` and always patches from it. Adds a `.yrfix` section
+  (RVA `0x793000`, RW data) holding a copy of the import directory plus an entry for `YRFix.dll` importing the dummy export `Init`,
+  then repoints the import data directory there. No code bytes in the exe are touched. The exe has no relocations, so it always
+  loads at `0x400000` and hardcoded addresses are valid.
+- The Windows loader loads `YRFix.dll` before the game's entry point; `DllMain` applies all patches. A missing or failing DLL aborts
+  the game launch.
+- `Patch(address, expected, value[, size])` verifies the original bytes, then writes using `VirtualProtect`. If any check fails, a
+  message box warns that the exe version is unexpected (patches applied before the failing one stay applied).
+- `build.bat`: VS 2022 x86, `/O1 /GS- /arch:IA32`, no CRT (`/NODEFAULTLIB /ENTRY:DllMain`), `/OSVERSION:4.00`, then sets the
+  subsystem version to 4.00 (the linker refuses to) for Win9x. Copies the DLL to the game folder. Exe doesn't need re-patching.
+
+## Conventions
+- Keep the DLL CRT-free and limited to Win95-era APIs (Win98 compatibility). Use `__movsb` instead of copy loops (they compile to `memcpy`).
+- thiscall functions are hooked/called as `__fastcall` with a dummy `edx` second parameter.
+- Hook types used: vtable slot swap, `call`/`jcc` rel32 retarget (value = target - next instruction address), byte patches, and
+  `__declspec(naked)` asm stubs that return via `push addr; ret`.
+- Fixes must only change in-game behavior; menus, loading screens etc. stay as before.
+
+## Fixes
+| Fix | Patches |
+|---|---|
+| Loading a save in game keeps the current music | vtable `0x7ED2E8` (`LoadOptionsClass::Load_File` `0x559D60`) records `0xA8ED5C` ("game in progress", cleared before loading) in `LoadingInGame`; call at `0x67F79A` to `ThemeClass::Load` `0x721040` is replaced by a version that only reads the 2 saved ints (current/queued song) when loading in game |
+| No "Overwrite existing save game?" | `0x559353` `jz` -> `jmp` |
+| No "Mission Saved" | `0x559431`: `add esp, 8; jmp 0x55947E` (drops the pushed `ShowWindow` args, skips the message box) |
+| Escape closes the pause menu (untested yet) | `jne` rel32 at `0x4F134E` in the pause menu dialog proc `0x4F11B0` -> naked stub: `IDCANCEL` (sent by `IsDialogMessage` for Escape) goes to the Resume (`0x686`) handler `0x4F151F`, other IDs to the original `0x4F16F1` |
+
+## Useful reverse-engineering notes
+- Debug log strings (`Theme::PlaySong(%d)` etc.) and CSF labels (`TXT_*`, decode `ra2md.csf` in the game folder) are the fastest
+  way to find routines via xrefs. The engine descends from the C&C/Red Alert source code that EA released.
+- Globals: Theme `0xA83D10` (+4 current song, +8 queued: -2 auto next, -1 none, -3 music off), Session game mode `0xA8B238`
+  (0 = campaign), "game in progress" flags `0xA8ED5C` / `0xA8E378` (set by Start_Scenario `0x683AB0` and Load_Game `0x67E440`,
+  cleared by the main game loop `0x48CCC0`).
+- Dialogs: `Create_Dialog` `0x622650` (ecx = id, edx = proc), common dialog handling `0x622B50`, message pump with
+  `IsDialogMessageA` `0x5D4D50`, message box `0x5D3490` (returns 0 for the first button), CSF string lookup `0x734E60`.
+  `LoadOptionsClass::Process` `0x558DD0` runs the load/save/delete dialog.
+- Ghidra hasn't defined some functions (e.g. `0x4F11B0`, `0x559D60`); disassemble those with
+  `dumpbin /disasm /range:start,end gamemd.orig.exe` from a vcvars32 prompt.
