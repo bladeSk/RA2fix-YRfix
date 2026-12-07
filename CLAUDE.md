@@ -28,7 +28,8 @@ The game folder (parent of this folder) is also the Ghidra project folder; Ghidr
 | Loading a save in game keeps the current music | vtable `0x7ED2E8` (`LoadOptionsClass::Load_File` `0x559D60`) records `0xA8ED5C` ("game in progress", cleared before loading) in `LoadingInGame`; call at `0x67F79A` to `ThemeClass::Load` `0x721040` is replaced by a version that only reads the 2 saved ints (current/queued song) when loading in game |
 | No "Overwrite existing save game?" | `0x559353` `jz` -> `jmp` |
 | No "Mission Saved" | `0x559431`: `add esp, 8; jmp 0x55947E` (drops the pushed `ShowWindow` args, skips the message box) |
-| Escape closes the pause menu (untested yet) | `jne` rel32 at `0x4F134E` in the pause menu dialog proc `0x4F11B0` -> naked stub: `IDCANCEL` (sent by `IsDialogMessage` for Escape) goes to the Resume (`0x686`) handler `0x4F151F`, other IDs to the original `0x4F16F1` |
+| F11 wins / F12 reveals the map (campaign and skirmish only) | call at `0x55D8B4` in the main loop to `Keyboard_Process` `0x55DEE0` (ecx = key) -> hook: F11 = `HouseClass::Flag_To_Win(false)` `0x4FC9E0` on the player (as trigger action 1), F12 = trigger action 16's code (`0x6DE3A8`) |
+| Escape closes the pause menu | `jne` rel32 at `0x4F134E` in the pause menu dialog proc `0x4F11B0` -> naked stub: `IDCANCEL` (sent by `IsDialogMessage` for Escape) goes to the Resume (`0x686`) handler `0x4F151F`, other IDs to the original `0x4F16F1` |
 
 ## Useful reverse-engineering notes
 - Debug log strings (`Theme::PlaySong(%d)` etc.) and CSF labels (`TXT_*`, decode `ra2md.csf` in the game folder) are the fastest
@@ -36,6 +37,11 @@ The game folder (parent of this folder) is also the Ghidra project folder; Ghidr
 - Globals: Theme `0xA83D10` (+4 current song, +8 queued: -2 auto next, -1 none, -3 music off), Session game mode `0xA8B238`
   (0 = campaign), "game in progress" flags `0xA8ED5C` / `0xA8E378` (set by Start_Scenario `0x683AB0` and Load_Game `0x67E440`,
   cleared by the main game loop `0x48CCC0`).
+- Player house `HouseClass::CurrentPlayer` `0xA83D4C` (+0x240 map revealed flag), Map `0x87F7E8`. Game modes: 0 campaign,
+  1/2 modem, 3 LAN, 4 internet, 5 skirmish (0 and 5 verified in game; 0 and 5 are treated as single player by the game).
+- Trigger actions: `TActionClass::Execute` `0x6DD8B0`, a switch on action type (`this + 0x2C`, jump table `0x6DFDEC`).
+- Keys passed to `Keyboard_Process`: VK code, bits 0x100/0x200/0x400 shift/ctrl/alt, 0x800 release; hotkeys from KeyboardMD.ini
+  are looked up first, then hardcoded keys (Esc, Tab, arrows).
 - Dialogs: `Create_Dialog` `0x622650` (ecx = id, edx = proc), common dialog handling `0x622B50`, message pump with
   `IsDialogMessageA` `0x5D4D50`, message box `0x5D3490` (returns 0 for the first button), CSF string lookup `0x734E60`.
   `LoadOptionsClass::Process` `0x558DD0` runs the load/save/delete dialog.

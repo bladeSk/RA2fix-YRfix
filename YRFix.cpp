@@ -48,6 +48,38 @@ static __declspec(naked) void PauseMenu_Command_Hook()
 	}
 }
 
+// Testing cheats, for campaign and skirmish (Session game mode 0 / 5) only, as they'd desync multiplayer games.
+// Keyboard_Process (fastcall, key in ecx) is called from the main game loop at 0x55D8B4 with the pressed key: a VK_* code,
+// bits 0x100/0x200/0x400 = shift/ctrl/alt, 0x800 = release.
+static auto const Keyboard_Process = reinterpret_cast<void(__fastcall*)(DWORD*)>(0x55DEE0);
+
+static void __fastcall Keyboard_Process_Hook(DWORD* key)
+{
+	int gameMode = *reinterpret_cast<int*>(0xA8B238);
+	if (gameMode != 0 && gameMode != 5)
+		return Keyboard_Process(key);
+
+	auto player = *reinterpret_cast<BYTE**>(0xA83D4C);  // HouseClass::CurrentPlayer
+	void* map = reinterpret_cast<void*>(0x87F7E8);
+	DWORD pressed = *key & ~0x1000;  // the game ignores this bit too (WWKEY_VK_BIT in the C&C source)
+	if (pressed == VK_F11)
+	{
+		// What trigger action 1 "Winner is..." does for the player's house: HouseClass::Flag_To_Win(false)
+		reinterpret_cast<void(__fastcall*)(void*, void*, bool)>(0x4FC9E0)(player, nullptr, false);
+	}
+	else if (pressed == VK_F12)
+	{
+		// What trigger action 16 "Reveal all map" does (0x6DE3A8), without skipping it if the map was revealed before
+		player[0x240] = true;  // map revealed flag
+		reinterpret_cast<void(__fastcall*)(void*)>(0x578350)(map);  // reset cell iterator
+		while (auto cell = reinterpret_cast<BYTE*>(reinterpret_cast<void*(__fastcall*)(void*)>(0x578290)(map)))  // next cell
+			reinterpret_cast<void(__fastcall*)(void*, void*, void*, void*)>(0x653810)(map, nullptr, cell + 0x24, player);  // reveal cell
+		reinterpret_cast<void(__fastcall*)(void*, void*, bool)>(0x4F42F0)(map, nullptr, true);  // redraw
+	}
+	else
+		Keyboard_Process(key);
+}
+
 static bool Patch(DWORD address, const void* expected, const void* value, SIZE_T size)
 {
 	auto target = reinterpret_cast<BYTE*>(address);
@@ -81,7 +113,9 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 		// then jump past the message box and the ShowWindow(dialog, SW_HIDE) after it (the dialog is already hidden)
 		&& Patch(0x559431, "\xFF\xD3\x8B\xCF\xE8", "\x83\xC4\x08\xEB\x48", 5)  // add esp, 8; jmp 0x55947E
 		// Escape closes the pause menu
-		&& Patch(0x4F1350, 0x4F16F1 - 0x4F1354, reinterpret_cast<DWORD>(&PauseMenu_Command_Hook) - 0x4F1354);  // jne rel32
+		&& Patch(0x4F1350, 0x4F16F1 - 0x4F1354, reinterpret_cast<DWORD>(&PauseMenu_Command_Hook) - 0x4F1354)  // jne rel32
+		// F11 = win the mission, F12 = reveal the map
+		&& Patch(0x55D8B5, 0x55DEE0 - 0x55D8B9, reinterpret_cast<DWORD>(&Keyboard_Process_Hook) - 0x55D8B9);  // call rel32
 
 	if (!ok)
 		MessageBoxA(nullptr, "Unexpected gamemd.exe version, fixes were not applied.", "YRFix", MB_OK | MB_ICONWARNING);
