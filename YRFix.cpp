@@ -35,6 +35,8 @@ enum : DWORD
 	Map_Iterator_Next = 0x55A490,
 	Map_Reveal_Cell = 0x62FC80,
 	Map_Redraw = 0x4E09A0,
+	Cell_Load_Remove_Crates = 0x478EA0,
+	Map_NoInit_Clear_Crates = 0x547AE5,
 #else
 	GameInProgress = 0xA8ED5C,  // bool, cleared while loading a save
 	GameMode = 0xA8B238,  // Session game mode: 0 campaign, 5 skirmish
@@ -61,6 +63,8 @@ enum : DWORD
 	Map_Iterator_Next = 0x578290,
 	Map_Reveal_Cell = 0x653810,
 	Map_Redraw = 0x4F42F0,
+	Cell_Load_Remove_Crates = 0x483BE0,  // in CellClass::Load 0x4839F0
+	Map_NoInit_Clear_Crates = 0x565215,  // in MapClass(NoInitClass) 0x565190, run only by MouseClass::Load
 #endif
 };
 
@@ -207,7 +211,11 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 		&& PatchRel32(Get_Message_Call + 1, Get_Message, &Get_Message_Hook)
 		&& PatchRel32(Keyboard_Escape_Call + 1, Queue_Options_Event, &Keyboard_Escape_Hook)
 		// F11 = win the mission, F12 = reveal the map
-		&& PatchRel32(Keyboard_Process_Call + 1, Keyboard_Process, &Keyboard_Process_Hook);
+		&& PatchRel32(Keyboard_Process_Call + 1, Keyboard_Process, &Keyboard_Process_Hook)
+		// Crates survive loading a save: skip removing the CRATE/WCRATE overlays (hardcoded indices 0xB3/0xF2) from each loaded cell
+		&& Patch(Cell_Load_Remove_Crates, "\x8B\x46", "\xEB\x1C", 2)  // jmp +0x1C past the check
+		// ...and keep the loaded MapClass::Crates (multiplayer crate slots with expiry timers) instead of marking them all empty
+		&& Patch(Map_NoInit_Clear_Crates, "\x8D\x86", "\xEB\x16", 2);  // jmp +0x16 past the loop
 
 	if (!ok)
 		MessageBoxA(nullptr, "Unexpected game executable version, fixes were not applied.", "YRFix", MB_OK | MB_ICONWARNING);
