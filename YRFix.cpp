@@ -39,6 +39,15 @@ enum : DWORD
 	Map_NoInit_Clear_Crates = 0x547AE5,
 	Save_Dialog_Command_Call = 0x53B583,
 	Save_Dialog_Command = 0x53B280,
+	// RA2 only so far
+	StretchMovies = 0xA40B40,  // Options.StretchMovies, already false when the video driver can't stretch blits
+	VisibleSurface = 0x839950,
+	HiddenSurface = 0x839954,
+	MainWindow = 0xB263D8,
+	BinkHandle_Play_Call = 0x5A03E8,  // in Play_Movie 0x5A02D0
+	BinkHandle_Play = 0x430430,
+	BinkHandle_Draw_Frame_Call = 0x430542,  // in BinkHandle::Play, when not drawing straight to VisibleSurface
+	BinkHandle_Draw_Frame = 0x430600,
 #else
 	GameInProgress = 0xA8ED5C,  // bool, cleared while loading a save
 	GameMode = 0xA8B238,  // Session game mode: 0 campaign, 5 skirmish
@@ -182,6 +191,70 @@ static void __fastcall Save_Dialog_Command_Hook(HWND dialog, int id, HWND contro
 		Function<void __fastcall(HWND, int, HWND, int)>(Save_Dialog_Command)(dialog, id, control, code);
 }
 
+#ifdef RA2
+// RA2's cutscenes are Bink movies, which Play_Movie (0x5A02D0) plays at their native size: StretchMovies only applied to VQA movies.
+struct Rect { int X, Y, Width, Height; };
+struct Surface { void** VTable; int Width, Height; };
+struct BinkHandle { bool Flag; void* Bink; int CopyFlags; Surface* DrawSurface; Rect DestRect; };
+
+static bool StretchingBink;
+
+// BinkHandle::Play (thiscall), called by Play_Movie. Without subtitles the movie is drawn straight to VisibleSurface, which
+// can't be scaled, so with StretchMovies draw it to the centre of HiddenSurface, as is done for subtitled movies.
+static void __fastcall BinkHandle_Play_Hook(BinkHandle* self, void* edx)
+{
+	auto visible = Variable<Surface*>(VisibleSurface), hidden = Variable<Surface*>(HiddenSurface);
+	StretchingBink = Variable<bool>(StretchMovies) && self->Bink && (self->DrawSurface == visible || self->DrawSurface == hidden);	if (StretchingBink)
+	{
+		if (self->DrawSurface == visible)
+		{
+			self->DrawSurface = hidden;
+			self->DestRect.X = (hidden->Width - self->DestRect.Width) / 2;
+			self->DestRect.Y = (hidden->Height - self->DestRect.Height) / 2;
+		}
+		Function<bool __fastcall(Surface*, void*, int)>(reinterpret_cast<DWORD>(hidden->VTable[6]))(hidden, nullptr, 0);  // Fill(0), for the letterbox
+	}
+	Function<void __fastcall(BinkHandle*, void*)>(BinkHandle_Play)(self, edx);
+	StretchingBink = false;
+}
+
+// BinkHandle::Draw_Frame (thiscall), returns whether a frame was drawn, after which Play copies it 1:1 to the screen.
+// Copy instead the part of the surface around the movie with the screen's aspect ratio to the whole screen, and tell Play nothing was drawn.
+static bool __fastcall BinkHandle_Draw_Frame_Hook(BinkHandle* self, void* edx, Surface* surface, int x, int y)
+{
+	bool drawn = Function<bool __fastcall(BinkHandle*, void*, Surface*, int, int)>(BinkHandle_Draw_Frame)(self, edx, surface, x, y);	if (!drawn || !StretchingBink)
+		return drawn;
+
+	const Rect& movie = self->DestRect;
+	int width = surface->Width, height = surface->Height;
+	Rect source;
+	if (width * movie.Height <= height * movie.Width)
+	{
+		source.Width = movie.Width;
+		source.Height = movie.Width * height / width;
+	}
+	else
+	{
+		source.Height = movie.Height;
+		source.Width = movie.Height * width / height;
+	}
+	source.X = movie.X + (movie.Width - source.Width) / 2;
+	source.Y = movie.Y + (movie.Height - source.Height) / 2;
+	if (source.X < 0 || source.Y < 0 || source.X + source.Width > width || source.Y + source.Height > height)
+		return drawn;  // the movie fills the screen already
+
+	RECT client;
+	HWND window = Variable<HWND>(MainWindow);
+	GetClientRect(window, &client);
+	ClientToScreen(window, reinterpret_cast<POINT*>(&client));
+	Rect dest = { client.left, client.top, width, height };
+	auto visible = Variable<Surface*>(VisibleSurface);
+	Function<bool __fastcall(Surface*, void*, const Rect*, Surface*, const Rect*, bool, bool)>(reinterpret_cast<DWORD>(visible->VTable[2]))
+		(visible, nullptr, &dest, surface, &source, false, true);  // Blit_From(destrect, source, sourcerect, trans, unknown)
+	return false;
+}
+#endif
+
 static bool Patch(DWORD address, const void* expected, const void* value, SIZE_T size)
 {
 	auto target = reinterpret_cast<BYTE*>(address);
@@ -231,7 +304,13 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 		// ...and keep the loaded MapClass::Crates (multiplayer crate slots with expiry timers) instead of marking them all empty
 		&& Patch(Map_NoInit_Clear_Crates, "\x8D\x86", "\xEB\x16", 2)  // jmp +0x16 past the loop
 		// Double-clicking a save in the save dialog saves to it
-		&& PatchRel32(Save_Dialog_Command_Call + 1, Save_Dialog_Command, &Save_Dialog_Command_Hook);
+		&& PatchRel32(Save_Dialog_Command_Call + 1, Save_Dialog_Command, &Save_Dialog_Command_Hook)
+#ifdef RA2
+		// StretchMovies=yes stretches the cutscenes (Bink movies) to the screen, keeping their aspect ratio
+		&& PatchRel32(BinkHandle_Play_Call + 1, BinkHandle_Play, &BinkHandle_Play_Hook)
+		&& PatchRel32(BinkHandle_Draw_Frame_Call + 1, BinkHandle_Draw_Frame, &BinkHandle_Draw_Frame_Hook)
+#endif
+		;
 
 	if (!ok)
 		MessageBoxA(nullptr, "Unexpected game executable version, fixes were not applied.", "YRFix", MB_OK | MB_ICONWARNING);

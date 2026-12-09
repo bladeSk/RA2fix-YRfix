@@ -10,6 +10,9 @@ delivered as `RA2Fix.dll` and `YRFix.dll`.
 - **No "Overwrite existing save game?" confirmations** when saving over an existing save.
 - **Double-clicking a save in the save dialog saves to it**, like double-clicking in the load dialog loads it.
 - **Escape closes the pause menu.**
+- **RA2: `StretchMovies=yes` (RA2.INI, `[Video]`) stretches the cutscenes** to fill the screen while keeping their aspect
+  ratio. The game only ever stretched VQA movies, but RA2's cutscenes are Bink movies, so they always played at 640x400 in
+  the middle of the screen.
 - **Testing cheats** (campaign and skirmish only): F11 wins the mission, F12 reveals the map.
 
 ## How it works
