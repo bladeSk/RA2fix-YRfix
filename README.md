@@ -8,6 +8,7 @@ delivered as `RA2Fix.dll` and `YRFix.dll`.
   campaign missions (mostly user-made ones) that spawn crates. In skirmish, no crates appeared again after the load.
 - **Loading a save during a game keeps the current music** instead of restarting it.
 - **No "Overwrite existing save game?" confirmations** when saving over an existing save.
+- **Double-clicking a save in the save dialog saves to it**, like double-clicking in the load dialog loads it.
 - **Escape closes the pause menu.**
 - **Testing cheats** (campaign and skirmish only): F11 wins the mission, F12 reveals the map.
 

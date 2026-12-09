@@ -37,6 +37,8 @@ enum : DWORD
 	Map_Redraw = 0x4E09A0,
 	Cell_Load_Remove_Crates = 0x478EA0,
 	Map_NoInit_Clear_Crates = 0x547AE5,
+	Save_Dialog_Command_Call = 0x53B583,
+	Save_Dialog_Command = 0x53B280,
 #else
 	GameInProgress = 0xA8ED5C,  // bool, cleared while loading a save
 	GameMode = 0xA8B238,  // Session game mode: 0 campaign, 5 skirmish
@@ -65,6 +67,8 @@ enum : DWORD
 	Map_Redraw = 0x4F42F0,
 	Cell_Load_Remove_Crates = 0x483BE0,  // in CellClass::Load 0x4839F0
 	Map_NoInit_Clear_Crates = 0x565215,  // in MapClass(NoInitClass) 0x565190, run only by MouseClass::Load
+	Save_Dialog_Command_Call = 0x558BE3,  // in LoadOptionsClass::Save_Dialog_Proc 0x558B90
+	Save_Dialog_Command = 0x5588E0,  // LoadOptionsClass::Save_Dialog_On_WM_COMMAND
 #endif
 };
 
@@ -168,6 +172,16 @@ static void __fastcall Keyboard_Process_Hook(DWORD* key)
 		keyboardProcess(key);
 }
 
+// Save dialog's WM_COMMAND handler (fastcall, called from 0x558BE3). Double-clicking a save in the list (0x527) saves,
+// like the Save button and Enter do (State = 1), as double-clicking already does in the load dialog.
+static void __fastcall Save_Dialog_Command_Hook(HWND dialog, int id, HWND control, int code)
+{
+	if (id == 0x527 && code == LBN_DBLCLK && SendMessageA(control, LB_GETCOUNT, 0, 0) > 0)
+		reinterpret_cast<int*>(GetWindowLongA(dialog, DWL_USER))[6] = 1;  // LoadOptionsClass::State (+0x18)
+	else
+		Function<void __fastcall(HWND, int, HWND, int)>(Save_Dialog_Command)(dialog, id, control, code);
+}
+
 static bool Patch(DWORD address, const void* expected, const void* value, SIZE_T size)
 {
 	auto target = reinterpret_cast<BYTE*>(address);
@@ -215,7 +229,9 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 		// Crates survive loading a save: skip removing the CRATE/WCRATE overlays (hardcoded indices 0xB3/0xF2) from each loaded cell
 		&& Patch(Cell_Load_Remove_Crates, "\x8B\x46", "\xEB\x1C", 2)  // jmp +0x1C past the check
 		// ...and keep the loaded MapClass::Crates (multiplayer crate slots with expiry timers) instead of marking them all empty
-		&& Patch(Map_NoInit_Clear_Crates, "\x8D\x86", "\xEB\x16", 2);  // jmp +0x16 past the loop
+		&& Patch(Map_NoInit_Clear_Crates, "\x8D\x86", "\xEB\x16", 2)  // jmp +0x16 past the loop
+		// Double-clicking a save in the save dialog saves to it
+		&& PatchRel32(Save_Dialog_Command_Call + 1, Save_Dialog_Command, &Save_Dialog_Command_Hook);
 
 	if (!ok)
 		MessageBoxA(nullptr, "Unexpected game executable version, fixes were not applied.", "YRFix", MB_OK | MB_ICONWARNING);
