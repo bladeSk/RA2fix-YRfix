@@ -1,0 +1,5 @@
+#ifdef RA2
+1 ICON "assets\\RA2Fix.ico"
+#else
+1 ICON "assets\\YRFix.ico"
+#endif

@@ -23,6 +23,7 @@ is reachable via MCP (check with `get_program_info`).
   the failing one stay applied).
 - `build.bat` builds both DLLs and loaders: VS 2022 x86, `/O1 /GS- /arch:IA32`, no CRT (`/NODEFAULTLIB /ENTRY:...`),
   `/OSVERSION:4.00`, then sets the subsystem version to 4.00 (the linker refuses to) for Win9x. Copies them to the game folder.
+  The loaders' icons (`Loader.rc`) are `assets\*.ico`: 16/32 in 4 and 8 bits for Win9x, plus larger 32-bit ones.
 - RA2's code is nearly identical to YR's (same functions and instruction sequences); differences so far: addresses, the HouseClass
   map revealed flag offset (`+0x188` vs `+0x240`) and register allocation in the pause menu proc (notification code in `ebp`).
 

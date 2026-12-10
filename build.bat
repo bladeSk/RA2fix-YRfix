@@ -10,7 +10,8 @@ exit /b
 if not exist build\%1 mkdir build\%1
 rem /arch:IA32: no SSE2, for pre-Pentium 4 CPUs. /OSVERSION:4.00 for Win9x.
 cl /nologo /O1 /GS- /W4 /arch:IA32 %~2 /LD YRFix.cpp /Fobuild\%1\ /Febuild\%1\%1.dll /link /NODEFAULTLIB /ENTRY:DllMain /OSVERSION:4.00 kernel32.lib user32.lib || exit /b 1
-cl /nologo /O1 /GS- /W4 /arch:IA32 %~2 Loader.cpp /Fobuild\%1\ /Febuild\%1\%1.exe /link /NODEFAULTLIB /ENTRY:Main /SUBSYSTEM:WINDOWS /OSVERSION:4.00 kernel32.lib user32.lib || exit /b 1
+rc /nologo %~2 /fobuild\%1\Loader.res Loader.rc || exit /b 1
+cl /nologo /O1 /GS- /W4 /arch:IA32 %~2 Loader.cpp build\%1\Loader.res /Fobuild\%1\ /Febuild\%1\%1.exe /link /NODEFAULTLIB /ENTRY:Main /SUBSYSTEM:WINDOWS /OSVERSION:4.00 kernel32.lib user32.lib || exit /b 1
 call :win9x build\%1\%1.dll || exit /b 1
 call :win9x build\%1\%1.exe || exit /b 1
 copy /y build\%1\%1.dll ..\%1.dll >nul
