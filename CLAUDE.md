@@ -1,30 +1,34 @@
 # YRFix
 
 Runtime fixes for Yuri's Revenge `gamemd.exe` (retail 1.001, MD5 `fe2301a1f48841aa084aade100b25335`) and Red Alert 2 `game.exe`
-(MD5 `6a3902386b8696069f59cc86e177daea`), delivered as small DLLs: `YRFix.dll` and `RA2Fix.dll`, both built from `YRFix.cpp`.
+(MD5 `6a3902386b8696069f59cc86e177daea`), delivered as small DLLs: `YRFix.dll` and `RA2Fix.dll`, both built from `YRFix.cpp`,
+injected by the loaders `YRFix.exe` and `RA2Fix.exe` (`Loader.cpp`), which replace the stock launchers. The exes are not modified.
 The game folder (parent of this folder) is also the Ghidra project folder; Ghidra has both exes analyzed, the one currently open
 is reachable via MCP (check with `get_program_info`).
 
 ## How it works
-- `patch_exe.py` (one-time, rerunnable): for each exe, copies the original to `*.orig.exe` and always patches from it. Adds a
-  `.yrfix` section (RW data; RVA `0x793000` in gamemd.exe, `0x743000` in game.exe) holding a copy of the import directory plus an
-  entry for the DLL importing the dummy export `Init`, then repoints the import data directory there. No code bytes in the exe
-  are touched. The exes have no relocations, so they always load at `0x400000` and hardcoded addresses are valid.
-- The Windows loader loads the DLL before the game's entry point; `DllMain` applies all patches. A missing or failing DLL aborts
-  the game launch.
+- The loader starts the game (from its own folder, passing its arguments on) suspended and overwrites the entry point (YR
+  `0x7CD80F`, RA2 `0x785AA0`) with a stub: `push dll name; mov eax, LoadLibraryA; call eax; jmp $`. It resumes the game until
+  the thread is at the `jmp $`, then restores the entry point bytes and moves EIP to it. Win9x has no `VirtualAllocEx` /
+  `CreateRemoteThread`, hence the stub in place. `DllMain` applies all patches. The exes have no relocations, so they always load
+  at `0x400000` and hardcoded addresses are valid.
+- The stock launchers (`YURI.exe`, `RA2MD.exe`/`Ra2.exe`, configured by the `.lcf` files) hold a mutex the game checks at startup
+  (`CopyProtection::IsLauncherRunning` `0x49F5C0`), then send it a string through a file mapping (`NotifyLauncher` `0x49F620`)
+  that `CheckProtectedData` `0x49F7A0` compares when a scenario starts and every 1024 frames (`ra2-decomp`/`yr-decomp`
+  `copyprotection.cpp`). The DLL makes all three return true; this gamemd.exe already had `CheckProtectedData` patched that way.
 - `YRFix.cpp` is shared by both games: the addresses are in a global `enum` at the top, selected by `RA2` being defined (a global
   enum, because MSVC inline asm can use its values but not namespaced ones). Comments in the code use YR addresses.
-- `Patch(address, expected, value[, size])` verifies the original bytes, then writes using `VirtualProtect`; `PatchRel32` retargets
-  a call/jmp/jcc rel32 operand. If any check fails, a message box warns that the exe version is unexpected (patches applied before
+- `Patch(address, expected, value[, size])` verifies the original bytes (or that the patched ones are there already), then writes
+  using `VirtualProtect`; `PatchRel32` retargets a call/jmp/jcc rel32 operand. If any check fails, a message box warns that the exe version is unexpected (patches applied before
   the failing one stay applied).
-- `build.bat` builds both DLLs: VS 2022 x86, `/O1 /GS- /arch:IA32`, no CRT (`/NODEFAULTLIB /ENTRY:DllMain`), `/OSVERSION:4.00`, then
-  sets the subsystem version to 4.00 (the linker refuses to) for Win9x. Copies the DLLs to the game folder. Exes don't need
-  re-patching after a rebuild.
+- `build.bat` builds both DLLs and loaders: VS 2022 x86, `/O1 /GS- /arch:IA32`, no CRT (`/NODEFAULTLIB /ENTRY:...`),
+  `/OSVERSION:4.00`, then sets the subsystem version to 4.00 (the linker refuses to) for Win9x. Copies them to the game folder.
 - RA2's code is nearly identical to YR's (same functions and instruction sequences); differences so far: addresses, the HouseClass
   map revealed flag offset (`+0x188` vs `+0x240`) and register allocation in the pause menu proc (notification code in `ebp`).
 
 ## Conventions
-- Keep the DLL CRT-free and limited to Win95-era APIs (Win98 compatibility). Use `__movsb` instead of copy loops (they compile to `memcpy`).
+- Keep the DLL and the loader CRT-free and limited to Win95-era APIs (Win98 compatibility). Use `__movsb`/`__stosb` instead of
+  copy loops and zero-initialized arrays/structs (they compile to `memcpy`/`memset`), keep stack frames below 4 KB (`__chkstk`).
 - thiscall functions are hooked/called as `__fastcall` with a dummy `edx` second parameter.
 - Hook types used: vtable slot swap, `call`/`jcc` rel32 retarget (value = target - next instruction address), byte patches, and
   `__declspec(naked)` asm stubs that return via `push addr; ret`.
@@ -67,4 +71,4 @@ searching for the YR instruction bytes. RA2 globals: Theme `0xA35D78`, Session g
   `IsDialogMessageA` `0x5D4D50`, message box `0x5D3490` (returns 0 for the first button), CSF string lookup `0x734E60`.
   `LoadOptionsClass::Process` `0x558DD0` runs the load/save/delete dialog.
 - Ghidra hasn't defined some functions (e.g. `0x4F11B0`, `0x559D60`); disassemble those with
-  `dumpbin /disasm /range:start,end gamemd.orig.exe` (or `game.orig.exe`) from a vcvars32 prompt.
+  `dumpbin /disasm /range:start,end gamemd.exe` (or `game.exe`) from a vcvars32 prompt.

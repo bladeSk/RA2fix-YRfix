@@ -1,5 +1,5 @@
 // YRFix: runtime fixes for Red Alert 2 (game.exe, built with RA2 defined, as RA2Fix.dll) and
-// Yuri's Revenge 1.001 (gamemd.exe, as YRFix.dll). The exe imports the DLL (see patch_exe.py), the hooks are installed from DllMain.
+// Yuri's Revenge 1.001 (gamemd.exe, as YRFix.dll). The loader (Loader.cpp) injects the DLL, the hooks are installed from DllMain.
 // Both games share the code, only addresses (and a few offsets) differ. Comments use the YR addresses.
 
 #include <windows.h>
@@ -40,6 +40,9 @@ enum : DWORD
 	Save_Dialog_Command_Call = 0x53B583,
 	Save_Dialog_Command = 0x53B280,
 	GameSpeed = 0xA40B18,
+	IsLauncherRunning = 0x4918F0,
+	NotifyLauncher = 0x491930,
+	CheckProtectedData = 0x491A10,
 	SpeedControl = 0xA40D84,
 	// RA2 only so far
 	StretchMovies = 0xA40B40,  // Options.StretchMovies, already false when the video driver can't stretch blits
@@ -82,6 +85,9 @@ enum : DWORD
 	Save_Dialog_Command = 0x5588E0,  // LoadOptionsClass::Save_Dialog_On_WM_COMMAND
 	GameSpeed = 0xA8EB60,  // Options.GameSpeed: 0 fastest .. 6 slowest
 	SpeedControl = 0xA8EDDC,  // bool set by -SPEEDCONTROL: the campaign keeps Options.GameSpeed and shows its slider
+	IsLauncherRunning = 0x49F5C0,  // CopyProtection: the game quits unless the launcher's mutex exists,
+	NotifyLauncher = 0x49F620,  // then waits for the launcher to send it a string,
+	CheckProtectedData = 0x49F7A0,  // which is checked when a scenario starts and every 1024 frames
 #endif
 };
 
@@ -273,12 +279,20 @@ static bool __fastcall BinkHandle_Draw_Frame_Hook(BinkHandle* self, void* edx, S
 }
 #endif
 
+// Succeeds without writing if the exe already has the patched bytes (exes with the copy protection removed)
 static bool Patch(DWORD address, const void* expected, const void* value, SIZE_T size)
 {
 	auto target = reinterpret_cast<BYTE*>(address);
+	bool original = true, patched = true;
 	for (SIZE_T i = 0; i < size; i++)
-		if (target[i] != static_cast<const BYTE*>(expected)[i])
-			return false;
+	{
+		original &= target[i] == static_cast<const BYTE*>(expected)[i];
+		patched &= target[i] == static_cast<const BYTE*>(value)[i];
+	}
+	if (patched)
+		return true;
+	if (!original)
+		return false;
 	DWORD protect;
 	VirtualProtect(target, size, PAGE_EXECUTE_READWRITE, &protect);
 	__movsb(target, static_cast<const BYTE*>(value), size);  // a loop would compile to memcpy, which needs the CRT
@@ -306,8 +320,17 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	Variable<bool>(SpeedControl) = true;
 
 	bool ok =
+		// Runs without the stock launcher: the launcher checks return true (mov al, 1; ret). The YR exe at hand already had
+		// CheckProtectedData patched this way, its original bytes are assumed to be the same as RA2's
+#ifdef RA2
+		Patch(IsLauncherRunning, "\x53\x56\x68", "\xB0\x01\xC3", 3)
+#else
+		Patch(IsLauncherRunning, "\x51\x53\x56", "\xB0\x01\xC3", 3)
+#endif
+		&& Patch(NotifyLauncher, "\x83\xEC\x1C", "\xB0\x01\xC3", 3)
+		&& Patch(CheckProtectedData, "\x83\xEC\x10", "\xB0\x01\xC3", 3)
 		// Loading a save from an in-game menu keeps the current music
-		Patch(LoadOptions_LoadFile_VTable, LoadOptions_LoadFile, reinterpret_cast<DWORD>(&LoadOptions_LoadFile_Hook))
+		&& Patch(LoadOptions_LoadFile_VTable, LoadOptions_LoadFile, reinterpret_cast<DWORD>(&LoadOptions_LoadFile_Hook))
 		&& PatchRel32(Theme_Load_Call + 1, Theme_Load, &Theme_Load_Hook)
 		// Saving over an existing save doesn't ask for confirmation: jz -> jmp past the "Overwrite existing save game?" box
 		&& Patch(SaveOverwrite_Jz, "\x74\x6A", "\xEB\x6A", 2)
@@ -338,5 +361,3 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	return TRUE;
 }
 
-// The exe needs something to import
-extern "C" __declspec(dllexport) void Init() {}

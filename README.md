@@ -20,14 +20,14 @@ delivered as `RA2Fix.dll` and `YRFix.dll`.
 - **Testing cheats** (campaign and skirmish only): F11 wins the mission, F12 reveals the map.
 
 ## How it works
-`patch_exe.py` makes a one-time change to the game's exe so that it loads the DLL at startup. It keeps the original as
-`*.orig.exe`, then adds a section with a copy of the exe's import table plus an entry for the DLL. The game's code itself
-is not modified on disk.
+Start the game with `YRFix.exe` / `RA2Fix.exe` instead of the stock launcher; command line arguments are passed on to the
+game. The loader starts the game and makes it load the DLL before any of the game's code runs. The game's files are not
+modified. The game normally refuses to run without its launcher; the DLL removes that check.
 
 When the game starts, the DLL patches the game's code in memory: it redirects calls and vtable entries to its own
 functions and changes a few instructions. Each patch first checks the original bytes. If they differ (a different exe
-version), a warning is shown and the remaining patches are skipped.
+version), a warning is shown and the remaining patches are skipped. Patches already present in the exe are accepted.
 
 ## Building
-Run `build.bat` (Visual Studio 2022, x86). It builds both DLLs and copies them to the game folder. The DLLs don't use
+Run `build.bat` (Visual Studio 2022, x86). It builds both DLLs and loaders and copies them to the game folder. They don't use
 the C runtime and stick to Win95-era APIs, aiming for Windows 98 compatibility.
