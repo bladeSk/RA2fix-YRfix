@@ -1,33 +1,47 @@
-# YRFix
+# RA2Fix / YRFix
 
-Fixes and small enhancements for Command & Conquer: Red Alert 2 (`game.exe`) and Yuri's Revenge 1.001 (`gamemd.exe`),
-delivered as `RA2Fix.dll` and `YRFix.dll`.
+Custom launchers for Command & Conquer: Red Alert 2 and Yuri's Revenge  with **bug fixes and QoL enhancements**.
+
+Supported versions: retail with patches (RA2 v1.006, YR v1.001), TFD, [Steam (TUC)](https://store.steampowered.com/bundle/39394/Command_Conquer_The_Ultimate_Collection/).
+
+Fully compatible with Windows 95/98, YRFix should work on any retro PC that can run RA2.
+
+Not compatible with ARES based mods.
 
 ## Fixes and enhancements
-- **Crates survive loading a save.** The game removed every crate from the map when a save was loaded. This broke
-  campaign missions (mostly user-made ones) that spawn crates. In skirmish, no crates appeared again after the load.
-- **Loading a save during a game keeps the current music** instead of restarting it.
+
+ℹ️ These are fixes for issues that have personally been bugging me, but you might also find them useful.
+
+- **Crates are now properly preserved when loading a saved game.** The game originally wiped every crate from the map on load. This broke many user-made campaign missions that spawn crates (e.g. [Concolor1](https://forums.cncnet.org/topic/11952-concolor1-mission-maps-links/), [FlyingZ](https://sites.google.com/site/flyingzmaps/yuris-revenge-single-player-missions), and other maps). In skirmish, no crates appeared again after the load.
+- **Loading a save during a game keeps the current music** instead of restarting it. Now you don't have to listen to the same track over and over again when repeating a tough part of a mission.
 - **No "Overwrite existing save game?" confirmations** when saving over an existing save.
-- **Double-clicking a save in the save dialog saves to it**, like double-clicking in the load dialog loads it.
+- **Double-clicking a save game in the save dialog saves to it**, like double-clicking in the load dialog loads it.
 - **Escape closes the pause menu.**
-- **RA2: `StretchMovies=yes` (RA2.INI, `[Video]`) stretches the cutscenes** to fill the screen while keeping their aspect
+- **`StretchMovies=yes` in ra2.ini actually stretches the cutscenes** to fill the screen while keeping their aspect
   ratio. The game only ever stretched VQA movies, but RA2's cutscenes are Bink movies, so they always played at 640x400 in
   the middle of the screen.
 - **Game speed hotkeys** (campaign and skirmish only): the key right of 0 slows the game down, the key left of
-  Backspace speeds it up (`-` and `=` on a US keyboard; the key position counts, not its label).
-- **The campaign's game speed can be changed**, as with the `-SPEEDCONTROL` command line option: the game used to force
-  a fixed speed there and hide the options slider.
-- **Testing cheats** (campaign and skirmish only): F11 wins the mission, F12 reveals the map.
+  Backspace speeds it up (`-` and `=` on a US keyboard). `-SPEEDCONTROL` is always enabled.
+- **Cheats** (campaign and skirmish only): F11 wins the mission, F12 reveals the map. Useful for previewing maps and skipping broken missions in custom campaigns.
+- **Protection removal** - fixes player's buildings exploding shortly after starting a mission in the retail versions when HKCR\WChat\SysID\ID isn't set.
+
+## How to use
+Copy the files to your RA2 folder, run `RA2Fix.exe` instead od RA2.exe or `YRFix.exe` instead of RA2MD.exe.
 
 ## How it works
-Start the game with `YRFix.exe` / `RA2Fix.exe` instead of the stock launcher; command line arguments are passed on to the
-game. The loader starts the game and makes it load the DLL before any of the game's code runs. The game's files are not
-modified. The game normally refuses to run without its launcher; the DLL removes that check.
 
-When the game starts, the DLL patches the game's code in memory: it redirects calls and vtable entries to its own
-functions and changes a few instructions. Each patch first checks the original bytes. If they differ (a different exe
-version), a warning is shown and the remaining patches are skipped. Patches already present in the exe are accepted.
+The loader exe starts the game (passing any arguments) and makes it load the DLL before any of the game's code runs.
+
+The DLL patches the game's code **in memory**: it redirects calls and vtable entries to its own functions and changes a few instructions. Each patch first checks the original bytes. If they differ (a different exe version), a warning is shown and the remaining patches are skipped. Patches already present in the exe are accepted.
+
+The game's files are NOT modified. The game normally refuses to run without its launcher; the DLL disables that check.
 
 ## Building
-Run `build.bat` (Visual Studio 2022, x86). It builds both DLLs and loaders and copies them to the game folder. They don't use
-the C runtime and stick to Win95-era APIs, aiming for Windows 98 compatibility.
+
+Run `build.bat` (Visual Studio 2022, x86). It builds both DLLs and loaders and copies them to the game folder. The binaries don't use the C runtime and stick to Win95-era APIs for retro PC compatibility.
+
+## AI Disclosure
+
+Beep boop, this project is AI assisted, but all the code was reviewed and tested by a squishy human.
+
+We may be heading for a world ending scenario, but at least I get to play Red Alert the way I've always wanted.

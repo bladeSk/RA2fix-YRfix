@@ -3,6 +3,11 @@
 Runtime fixes for Yuri's Revenge `gamemd.exe` (retail 1.001, MD5 `fe2301a1f48841aa084aade100b25335`) and Red Alert 2 `game.exe`
 (MD5 `6a3902386b8696069f59cc86e177daea`), delivered as small DLLs: `YRFix.dll` and `RA2Fix.dll`, both built from `YRFix.cpp`,
 injected by the loaders `YRFix.exe` and `RA2Fix.exe` (`Loader.cpp`), which replace the stock launchers. The exes are not modified.
+The Steam (The Ultimate Collection) exes are supported too (`gamemd.exe` MD5 `2a1307f6f57c9c492f985b4e3afb88e6`, `game.exe`
+`799c80c40f28a350b64e52f44f02ea9a`): the same build with a signature, larger resources and a few byte patches, so all addresses
+match. Its patches that matter here: the launcher checks already return true (`mov al,1; ret`, which `Patch` accepts). Others:
+`Main_Loop_End`'s protection check removed, RA2's CD drive/volume checks replaced by `.\`, YR's LAN duplicate serial check
+(`0x5E175E`) skipped, version string suffixed `TUC`.
 The game folder (parent of this folder) is also the Ghidra project folder; Ghidra has both exes analyzed, the one currently open
 is reachable via MCP (check with `get_program_info`).
 
