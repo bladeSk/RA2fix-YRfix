@@ -13,6 +13,10 @@ delivered as `RA2Fix.dll` and `YRFix.dll`.
 - **RA2: `StretchMovies=yes` (RA2.INI, `[Video]`) stretches the cutscenes** to fill the screen while keeping their aspect
   ratio. The game only ever stretched VQA movies, but RA2's cutscenes are Bink movies, so they always played at 640x400 in
   the middle of the screen.
+- **Game speed hotkeys** (campaign and skirmish only): the key right of 0 slows the game down, the key left of
+  Backspace speeds it up (`-` and `=` on a US keyboard; the key position counts, not its label).
+- **The campaign's game speed can be changed**, as with the `-SPEEDCONTROL` command line option: the game used to force
+  a fixed speed there and hide the options slider.
 - **Testing cheats** (campaign and skirmish only): F11 wins the mission, F12 reveals the map.
 
 ## How it works

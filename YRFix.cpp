@@ -39,6 +39,8 @@ enum : DWORD
 	Map_NoInit_Clear_Crates = 0x547AE5,
 	Save_Dialog_Command_Call = 0x53B583,
 	Save_Dialog_Command = 0x53B280,
+	GameSpeed = 0xA40B18,
+	SpeedControl = 0xA40D84,
 	// RA2 only so far
 	StretchMovies = 0xA40B40,  // Options.StretchMovies, already false when the video driver can't stretch blits
 	VisibleSurface = 0x839950,
@@ -78,6 +80,8 @@ enum : DWORD
 	Map_NoInit_Clear_Crates = 0x565215,  // in MapClass(NoInitClass) 0x565190, run only by MouseClass::Load
 	Save_Dialog_Command_Call = 0x558BE3,  // in LoadOptionsClass::Save_Dialog_Proc 0x558B90
 	Save_Dialog_Command = 0x5588E0,  // LoadOptionsClass::Save_Dialog_On_WM_COMMAND
+	GameSpeed = 0xA8EB60,  // Options.GameSpeed: 0 fastest .. 6 slowest
+	SpeedControl = 0xA8EDDC,  // bool set by -SPEEDCONTROL: the campaign keeps Options.GameSpeed and shows its slider
 #endif
 };
 
@@ -150,7 +154,7 @@ static __declspec(naked) void Keyboard_Escape_Hook()
 	}
 }
 
-// Testing cheats, for campaign and skirmish (Session game mode 0 / 5) only, as they'd desync multiplayer games.
+// Game speed keys and testing cheats, for campaign and skirmish (Session game mode 0 / 5) only, as they'd desync multiplayer games.
 // Keyboard_Process (fastcall, key in ecx) is called from the main game loop at 0x55D8B4 with the pressed key: a VK_* code,
 // bits 0x100/0x200/0x400 = shift/ctrl/alt, 0x800 = release.
 static void __fastcall Keyboard_Process_Hook(DWORD* key)
@@ -163,7 +167,21 @@ static void __fastcall Keyboard_Process_Hook(DWORD* key)
 	auto player = Variable<BYTE*>(CurrentPlayer);
 	auto map = reinterpret_cast<void*>(Map);
 	DWORD pressed = *key & ~0x1000;  // the game ignores this bit too (WWKEY_VK_BIT in the C&C source)
-	if (pressed == VK_F11)
+	// The keys right of 0 and left of Backspace (by scan code, '-' and '=' on US keyboards) slow down / speed up the game
+	// by a step of the options slider. The main loop applies Options.GameSpeed (0 fastest .. 6 slowest) every frame.
+	UINT scanCode = pressed < 0x100 ? MapVirtualKeyA(pressed, 0) : 0;  // MAPVK_VK_TO_VSC, plain presses only
+	int& speed = Variable<int>(GameSpeed);
+	if (scanCode == 0x0C)
+	{
+		if (speed < 6)
+			speed++;
+	}
+	else if (scanCode == 0x0D)
+	{
+		if (speed > 0)
+			speed--;
+	}
+	else if (pressed == VK_F11)
 	{
 		// What trigger action 1 "Winner is..." does for the player's house: HouseClass::Flag_To_Win(false)
 		Function<void __fastcall(void*, void*, bool)>(Flag_To_Win)(player, nullptr, false);
@@ -283,6 +301,9 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 {
 	if (reason != DLL_PROCESS_ATTACH)
 		return TRUE;
+
+	// As if started with -SPEEDCONTROL: the campaign runs at the chosen game speed instead of a fixed one, with the slider shown
+	Variable<bool>(SpeedControl) = true;
 
 	bool ok =
 		// Loading a save from an in-game menu keeps the current music
