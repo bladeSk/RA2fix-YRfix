@@ -1,6 +1,6 @@
-# RA2Fix / YRFix
+![RA2Fix / YRFix](assets/header.webp)
 
-Custom launchers for Command & Conquer: Red Alert 2 and Yuri's Revenge  with **bug fixes and QoL enhancements**.
+Custom launchers for Command & Conquer: Red Alert 2 and Yuri's Revenge that **fix bugs and add QoL enhancements to the original games** without touching the exes.
 
 Supported versions: retail with patches (RA2 v1.006, YR v1.001), TFD, [Steam (TUC)](https://store.steampowered.com/bundle/39394/Command_Conquer_The_Ultimate_Collection/).
 
@@ -23,10 +23,12 @@ Not compatible with ARES based mods.
 - **Game speed hotkeys** (campaign and skirmish only): the key right of 0 slows the game down, the key left of
   Backspace speeds it up (`-` and `=` on a US keyboard). `-SPEEDCONTROL` is always enabled.
 - **Cheats** (campaign and skirmish only): F11 wins the mission, F12 reveals the map. Useful for previewing maps and skipping broken missions in custom campaigns.
-- **Protection removal** - fixes player's buildings exploding shortly after starting a mission in the retail versions when HKCR\WChat\SysID\ID isn't set.
+- **Protection removal** - removes CD checks (if present) and fixes player's buildings exploding shortly after starting a mission in the retail versions when HKCR\WChat\SysID\ID isn't set.
 
 ## How to use
 Copy the files to your RA2 folder, run `RA2Fix.exe` instead od RA2.exe or `YRFix.exe` instead of RA2MD.exe.
+
+If you want to use Steam to launch the games, the easiest way is renaming `RA2Fix.exe` to `Ra2.exe` and `YRFix.exe` to `RA2MD.exe`.
 
 ## How it works
 
@@ -44,4 +46,4 @@ Run `build.bat` (Visual Studio 2022, x86). It builds both DLLs and loaders and c
 
 Beep boop, this project is AI assisted, but all the code was reviewed and tested by a squishy human.
 
-We may be heading for a world ending scenario, but at least I get to play Red Alert the way I've always wanted.
+AI may destroy us all, but at least I get to play Red Alert the way I've always wanted, I guess.
