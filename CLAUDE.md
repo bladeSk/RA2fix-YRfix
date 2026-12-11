@@ -8,6 +8,13 @@ The Steam (The Ultimate Collection) exes are supported too (`gamemd.exe` MD5 `2a
 match. Its patches that matter here: the launcher checks already return true (`mov al,1; ret`, which `Patch` accepts). Others:
 `Main_Loop_End`'s protection check removed, RA2's CD drive/volume checks replaced by `.\`, YR's LAN duplicate serial check
 (`0x5E175E`) skipped, version string suffixed `TUC`.
+The First Decade `gamemd.exe` (MD5 `6604fd6f4ab71a11c708ea423dc0a29e`) is retail 1.001 with only the copy protection patched
+differently: `CheckProtectedData` is `mov eax,1; ret` (accepted as well), its own CD check removal in `0x4A81D7`/`0x4A820D`
+(nops) instead of `0x4A80D0` returning 2, and the original GetDriveType checks at `0x4E60B8`/`0x751C88` kept.
+The `game.exe` here is The First Decade's. Its crack: `Get_Disk_ID` `0x4983E0` returns `edi == 1` (edi = the disc
+`Force_Available` asks for, so the wanted disc is always "in"), `CheckProtectedData` `0x491A10` skips its string compare (still
+needs the launcher message), `CDFileClass::Set_Name` `0x470197` never looks in the search drives. TUC's `game.exe` instead has
+the same patches as TUC's `gamemd.exe` (RA2 addresses `0x4D2988`, `0x7150E8`, `0x53F840`, ...), with the same `Get_Disk_ID` logic.
 The game folder (parent of this folder) is also the Ghidra project folder; Ghidra has both exes analyzed, the one currently open
 is reachable via MCP (check with `get_program_info`).
 
@@ -41,7 +48,7 @@ is reachable via MCP (check with `get_program_info`).
 - Fixes must only change in-game behavior; menus, loading screens etc. stay as before.
 
 ## Fixes
-All fixes apply to both games (RA2: untested yet). YR addresses below, RA2 ones are in the enum.
+All fixes apply to both games. YR addresses below, RA2 ones are in the enum.
 
 | Fix | Patches |
 |---|---|
@@ -54,6 +61,7 @@ All fixes apply to both games (RA2: untested yet). YR addresses below, RA2 ones 
 | Escape closes the pause menu | `jne` rel32 at `0x4F134E` in the pause menu dialog proc `0x4F11B0` -> naked stub: `IDCANCEL` (sent by `IsDialogMessage` for Escape) goes to the Resume (`0x686`) handler `0x4F151F`, other IDs to the original `0x4F16F1` |
 | Holding Escape doesn't flash the pause menu | call at `0x5D4DA6` in the message pump to `Get_Message` `0x53E730`: in game, Escape `WM_KEYDOWN` with the repeat bit (lParam bit 30) becomes `WM_NULL` |
 | Crates survive loading a save | `CellClass::Load` `0x4839F0` removes overlays `0xB3`/`0xF2` (CRATE/WCRATE in the stock rules) from every loaded cell: `0x483BE0` `mov eax,[esi+44h]` -> `jmp 0x483BFE`. Multiplayer/skirmish crates also have slots (expiry timer, cell) in `MapClass::Crates[256]` (`Map+0x158`, 16 bytes each, cell at +0xC, (0,0) = empty), saved with the raw `MouseClass` dump; the `MapClass(NoInitClass)` constructor `0x565190` that `MouseClass::Load` runs after reading marked them all empty: its loop at `0x565215` is skipped (`jmp 0x56522D`). The campaign doesn't use the slots |
+| No CD needed | The game's `-CD` developer mode: `CD::_OverrideSwap` `0x89E3A0` set (all `Force_Available` calls succeed, `Init_Secondary_Mixfiles` loads `MAPSMD*`/`MOVMD*.MIX` (RA2: `MAPS*`/`MOVIES*.MIX`, both discs' movies) by wildcard instead of per disc, music plays without a disc), and `Init_CDROM_Access` (inlined, `0x52C3B5`) skips the CD search as if `-CD` had added search drives (`jne` -> `nop; jmp`, rel32 kept). `-CD` alone fails: `Set_Search_Drives` only adds drives whose `Get_Disk_ID` is the game's disc. Needed by the retail and TFD exes |
 | RA2 only: `StretchMovies=yes` stretches Bink cutscenes | RA2's cutscenes are `.BIK` (`Find_Movie_File` `0x5A1BB0` prefers them over `.VQA`); `Play_Movie` `0x5A02D0` only stretches VQA movies, its Bink branch plays them 1:1, centred. Call at `0x5A03E8` to `BinkHandle::Play` `0x430430` -> hook: with `Options.StretchMovies` (`0xA40B40`, forced off at load without `DDCAPS_BLTSTRETCH`), a movie drawn straight to `VisibleSurface` `0x839950` is moved to the centre of `HiddenSurface` `0x839954` (as subtitled ones are), which is filled black. Call at `0x430542` in `Play` to `Draw_Frame` `0x430600` -> hook: after a frame is drawn, blits the screen-aspect area around the movie to the whole screen (`Blit_From` vtable `+8`) and returns false so `Play` skips its 1:1 blit. `BinkHandle`: `+4` Bink, `+0xC` DrawSurface, `+0x10` DestRect; `Surface`: `+4` Width, `+8` Height, `Fill` vtable `+0x18` |
 | Releasing Escape doesn't reopen the pause menu during cutscenes | `Keyboard_Process`'s hardcoded Escape (`0x55E079`, compares the key with the release bit cleared) is used when player control is disabled; its call at `0x55E07E` to `0x647040` (queues the OPTIONS event) goes to a naked stub that skips it for releases (`[ebp]` = key) |
 

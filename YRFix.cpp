@@ -44,6 +44,8 @@ enum : DWORD
 	NotifyLauncher = 0x491930,
 	CheckProtectedData = 0x491A10,
 	SpeedControl = 0xA40D84,
+	OverrideSwap = 0x850828,
+	Init_CDROM_Access_Jne = 0x511FE6,
 	// RA2 only so far
 	StretchMovies = 0xA40B40,  // Options.StretchMovies, already false when the video driver can't stretch blits
 	VisibleSurface = 0x839950,
@@ -88,6 +90,8 @@ enum : DWORD
 	IsLauncherRunning = 0x49F5C0,  // CopyProtection: the game quits unless the launcher's mutex exists,
 	NotifyLauncher = 0x49F620,  // then waits for the launcher to send it a string,
 	CheckProtectedData = 0x49F7A0,  // which is checked when a scenario starts and every 1024 frames
+	OverrideSwap = 0x89E3A0,  // CD::_OverrideSwap, set by -CD: every Force_Available succeeds, mixes are found by wildcards
+	Init_CDROM_Access_Jne = 0x52C3B5,  // taken when -CD added search drives: skips the CD search, required disk = local
 #endif
 };
 
@@ -318,6 +322,10 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 
 	// As if started with -SPEEDCONTROL: the campaign runs at the chosen game speed instead of a fixed one, with the slider shown
 	Variable<bool>(SpeedControl) = true;
+	// No CD needed (retail and The First Decade exes look for a disc in a CD drive): the developer mode of -CD, with the files
+	// in the game folder. -CD alone isn't enough, its search drives must be CD drives with the game's disc, hence the
+	// Init_CDROM_Access patch
+	Variable<bool>(OverrideSwap) = true;
 
 	bool ok =
 		// Runs without the stock launcher: the launcher checks return true (mov al, 1; ret). The YR exe at hand already had
@@ -328,7 +336,9 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 		Patch(IsLauncherRunning, "\x51\x53\x56", "\xB0\x01\xC3", 3)
 #endif
 		&& Patch(NotifyLauncher, "\x83\xEC\x1C", "\xB0\x01\xC3", 3)
-		&& Patch(CheckProtectedData, "\x83\xEC\x10", "\xB0\x01\xC3", 3)
+		// The First Decade's gamemd.exe has it patched as mov eax, 1; ret
+		&& (Patch(CheckProtectedData, "\x83\xEC\x10", "\xB0\x01\xC3", 3)
+			|| Patch(CheckProtectedData, "\xB8\x01\x00\x00\x00\xC3", "\xB8\x01\x00\x00\x00\xC3", 6))
 		// Loading a save from an in-game menu keeps the current music
 		&& Patch(LoadOptions_LoadFile_VTable, LoadOptions_LoadFile, reinterpret_cast<DWORD>(&LoadOptions_LoadFile_Hook))
 		&& PatchRel32(Theme_Load_Call + 1, Theme_Load, &Theme_Load_Hook)
@@ -349,6 +359,8 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 		&& Patch(Map_NoInit_Clear_Crates, "\x8D\x86", "\xEB\x16", 2)  // jmp +0x16 past the loop
 		// Double-clicking a save in the save dialog saves to it
 		&& PatchRel32(Save_Dialog_Command_Call + 1, Save_Dialog_Command, &Save_Dialog_Command_Hook)
+		// No CD needed, see OverrideSwap above: jne -> nop; jmp (same rel32, the jmp ends where the jne did)
+		&& Patch(Init_CDROM_Access_Jne, "\x0F\x85", "\x90\xE9", 2)
 #ifdef RA2
 		// StretchMovies=yes stretches the cutscenes (Bink movies) to the screen, keeping their aspect ratio
 		&& PatchRel32(BinkHandle_Play_Call + 1, BinkHandle_Play, &BinkHandle_Play_Hook)
