@@ -223,7 +223,8 @@ static void __fastcall Save_Dialog_Command_Hook(HWND dialog, int id, HWND contro
 
 // Tactical::Clamp_To_Tactical_Rect clamps the view position with if (pos < min) pos = min; else if (pos > max) pos = max;
 // When the view is wider or taller than the map, max < min and the position alternated between them every frame.
-// Called at 0x6D86B8 instead of the instructions finishing ymax, it centres the view on such an axis by setting min = max.
+// Called at 0x6D86B8 instead of the instructions finishing ymax, it sets max = min on such an axis: horizontally the view is
+// centred, vertically the map is aligned to its top, keeping the area above it (where the map's edge looks worst) out of view.
 // A detour in the middle of the function, not a function call: the bounds are in registers the code after it reads, and
 // no calling convention applies there, so it has to be asm that runs the replaced instructions and returns past them.
 static __declspec(naked) void Tactical_Clamp_Bounds_Hook()
@@ -234,9 +235,7 @@ static __declspec(naked) void Tactical_Clamp_Bounds_Hook()
 		add eax, ecx
 		cmp eax, ecx
 		jge y_ok
-		add eax, ecx
-		sar eax, 1
-		mov ecx, eax
+		mov eax, ecx
 	y_ok:
 		cmp esi, edi  // xmax = esi, xmin = edi
 		jge x_ok

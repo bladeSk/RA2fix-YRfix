@@ -17,7 +17,7 @@ Not compatible with ARES based mods.
 - **No "Overwrite existing save game?" confirmations** when saving over an existing save.
 - **Double-clicking a save game in the save dialog saves to it**, like double-clicking in the load dialog loads it.
 - **Escape closes the pause menu.**
-- **The camera no longer jumps around on small maps** when the screen is wider or taller than the map; the map is centred instead.
+- **The camera no longer jumps around on small maps** when the screen is wider or taller than the map; the map is centred horizontally and aligned to the top instead.
 - **`StretchMovies=yes` in ra2.ini actually stretches the cutscenes** to fill the screen while keeping their aspect
   ratio. The game only ever stretched VQA movies, but RA2's cutscenes are Bink movies, so they always played at 640x400 in
   the middle of the screen.
