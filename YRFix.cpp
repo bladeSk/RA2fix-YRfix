@@ -46,6 +46,7 @@ enum : DWORD
 	SpeedControl = 0xA40D84,
 	OverrideSwap = 0x850828,
 	Init_CDROM_Access_Jne = 0x511FE6,
+	Tactical_Clamp_Bounds = 0x6A8CF8,
 	// RA2 only so far
 	StretchMovies = 0xA40B40,  // Options.StretchMovies, already false when the video driver can't stretch blits
 	VisibleSurface = 0x839950,
@@ -92,6 +93,7 @@ enum : DWORD
 	CheckProtectedData = 0x49F7A0,  // which is checked when a scenario starts and every 1024 frames
 	OverrideSwap = 0x89E3A0,  // CD::_OverrideSwap, set by -CD: every Force_Available succeeds, mixes are found by wildcards
 	Init_CDROM_Access_Jne = 0x52C3B5,  // taken when -CD added search drives: skips the CD search, required disk = local
+	Tactical_Clamp_Bounds = 0x6D86B8,  // in Tactical::Clamp_To_Tactical_Rect 0x6D8640, after the view position bounds are computed
 #endif
 };
 
@@ -219,6 +221,34 @@ static void __fastcall Save_Dialog_Command_Hook(HWND dialog, int id, HWND contro
 		Function<void __fastcall(HWND, int, HWND, int)>(Save_Dialog_Command)(dialog, id, control, code);
 }
 
+// Tactical::Clamp_To_Tactical_Rect clamps the view position with if (pos < min) pos = min; else if (pos > max) pos = max;
+// When the view is wider or taller than the map, max < min and the position alternated between them every frame.
+// Called at 0x6D86B8 instead of the instructions finishing ymax, it centres the view on such an axis by setting min = max.
+// A detour in the middle of the function, not a function call: the bounds are in registers the code after it reads, and
+// no calling convention applies there, so it has to be asm that runs the replaced instructions and returns past them.
+static __declspec(naked) void Tactical_Clamp_Bounds_Hook()
+{
+	__asm
+	{
+		sub eax, ebx  // the replaced instructions: ymax = eax, ymin = ecx
+		add eax, ecx
+		cmp eax, ecx
+		jge y_ok
+		add eax, ecx
+		sar eax, 1
+		mov ecx, eax
+	y_ok:
+		cmp esi, edi  // xmax = esi, xmin = edi
+		jge x_ok
+		add esi, edi
+		sar esi, 1
+		mov edi, esi
+	x_ok:
+		xor bl, bl  // replaced too: the "clamped" result
+		ret
+	}
+}
+
 #ifdef RA2
 // RA2's cutscenes are Bink movies, which Play_Movie (0x5A02D0) plays at their native size: StretchMovies only applied to VQA movies.
 struct Rect { int X, Y, Width, Height; };
@@ -327,6 +357,11 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	// Init_CDROM_Access patch
 	Variable<bool>(OverrideSwap) = true;
 
+#pragma pack(push, 1)
+	struct { BYTE Call; DWORD Offset; BYTE Nop; } clampBoundsCall =
+		{ 0xE8, reinterpret_cast<DWORD>(&Tactical_Clamp_Bounds_Hook) - (Tactical_Clamp_Bounds + 5), 0x90 };
+#pragma pack(pop)
+
 	bool ok =
 		// Runs without the stock launcher: the launcher checks return true (mov al, 1; ret). The YR exe at hand already had
 		// CheckProtectedData patched this way, its original bytes are assumed to be the same as RA2's
@@ -361,6 +396,8 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 		&& PatchRel32(Save_Dialog_Command_Call + 1, Save_Dialog_Command, &Save_Dialog_Command_Hook)
 		// No CD needed, see OverrideSwap above: jne -> nop; jmp (same rel32, the jmp ends where the jne did)
 		&& Patch(Init_CDROM_Access_Jne, "\x0F\x85", "\x90\xE9", 2)
+		// A view larger than the map stays centred instead of jumping: sub eax, ebx; xor bl, bl; add eax, ecx -> call hook; nop
+		&& Patch(Tactical_Clamp_Bounds, "\x2B\xC3\x32\xDB\x03\xC1", &clampBoundsCall, 6)
 #ifdef RA2
 		// StretchMovies=yes stretches the cutscenes (Bink movies) to the screen, keeping their aspect ratio
 		&& PatchRel32(BinkHandle_Play_Call + 1, BinkHandle_Play, &BinkHandle_Play_Hook)
